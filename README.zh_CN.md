@@ -26,7 +26,7 @@ flowchart LR
 
 - **后端**（`dupriman backend`，由 cupsd 调用）：解析双面选项，用 qpdf 拆分奇偶页，提交到真实打印机队列，并在继续之前**等待物理打印完成**。
 - **弹窗守护进程**（`dupriman prompt`，运行在用户图形会话中）：后端会在 `/run/dupriman` 下为提交用户创建私有目录。请求与响应均校验文件所有者和随机 capability，本机其他用户无法读取任务元数据或伪造确认。取消或超时会安全中止背面打印任务。
-- **多份拷贝**：PPD 声明了 `cupsManualCopies`，因此份数会透传到真实队列——先打印全部正面（×N），弹窗一次，再打印全部背面（×N）。
+- **多份拷贝**：CUPS 2.x 会在后端运行前用 `pdftopdf` 过滤器把页面按份数复制好（`cupsManualCopies` 已不再被遵守）。后端因此会识别输入里已经包含的份数，不再重复传 `-n`（以前 5 份会印成 25 份）。先打印全部正面（×N），弹窗一次，再按份的倒序打印全部背面（×N）。
 
 ## 依赖
 
@@ -214,7 +214,8 @@ cancel_label = "停止"
 - **早已取消的作业仍不断弹出确认框**：`requests/` 里的请求文件比它的后端活得久。现在弹窗会跳过后端 PID 已消失的请求（或超过 `prompt.timeout_secs + 60` 的），后端在写新请求前也会顺手清理遗留文件。旧版本写的文件没有 PID，只能等 24 小时后清理；可立即用 `sudo rm /run/dupriman/<用户>/requests/*.json` 清除。
 - **`dupriman test` 报虚拟打印机缺失，但队列能正常打印**：`printer.virtual_name` 必须与 `lpadmin` 创建的队列名完全一致（区分大小写）。`lpstat -v` 可列出真实队列名。
 - **虽然设置了 `prompt.language = "zh_CN"`，弹窗仍显示英文**：显式 `language` 总是优先，但 `auto` 跟随 locale，且仅 `LANG=en_US.UTF-8` 就会选中英文，即使其他 `LC_*` 类别是中文。请显式设置 `language = "zh_CN"`，或导出 `LC_MESSAGES=zh_CN.UTF-8`。
-- **双面任务失败后队列变成 disabled**：backend 非零退出会让 CUPS 禁用队列。用 `cupsenable <队列>` 重新启用，用 `cancel -a <队列>` 清掉卡住的作业。
+- **只打印了部分页（比如填了 1-2），结果从第 3 页继续打**：打印对话框的 `page-ranges` 有时会被 CUPS 原样透传给后端，文档却没被裁剪。后端现在会自己识别并只保留所选页，日志里会有一行 `Page range 1-2: keeping 2 of 7 pages`。若仍出现，请确认安装的是最新二进制。
+- **双面任务失败后队列变成 disabled**：backend 非零退出会让 CUPS 禁用队列。用 `cupsenable <队列>` 重新启用，用 `cancel -a <队列>` 清掉卡住的作业。注意 CUPS 会把被取消的作业保留为 pending：只重新启用队列而不取消作业，整个作业（包括已经印过的正面）会从头重印一遍，看起来就像"停不下来"——请先 `cancel`、再 `cupsenable`。
 - 调试拆分结果：设置 `print.keep_temp = true`；临时 PDF 将保留在 `paths.spool_dir` 中。
 
 ## 移除

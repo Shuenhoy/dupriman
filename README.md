@@ -26,7 +26,7 @@ flowchart LR
 
 - **Backend** (`dupriman backend`, called by cupsd): parses duplex options, splits odd/even pages with qpdf, submits to the real queue and **waits for physical completion** before proceeding.
 - **Prompt daemon** (`dupriman prompt`, runs in the user's graphical session): the backend creates a private directory for the submitting user below `/run/dupriman`. Requests and responses are owner-checked and capability-bound, so another local user cannot read job metadata or approve a job. Cancel or timeout safely aborts the back-side job.
-- **Multiple copies**: The PPD declares `cupsManualCopies`, so copies are passed through to the real queue — all fronts (×N) first, one prompt, then all backs (×N).
+- **Multiple copies**: CUPS 2.x expands copies with its `pdftopdf` filter *before* the backend runs — `cupsManualCopies` is not honoured any more. The backend therefore detects the copies already present in its input and never passes `-n` a second time (a 5-copy job used to print 25 copies). All fronts (×N) first, one prompt, then all backs (×N) in reverse copy order.
 
 ## Dependencies
 
@@ -228,7 +228,8 @@ After fronts are printed, **do not flip or reorder** — take the stack from the
 - **Fronts print, then the job stalls or fails with "required account `lp` does not exist" / "prompt state ... is not provisioned"**: the bridge layout is missing or the backend runs under an account DupriMan did not provision. Check with `dupriman test` — it names the detected backend account and the exact `install -d` commands for your user. On Arch/Fedora the backend account is `cups`, not `lp`.
 - **`dupriman test` reports the virtual printer missing while the queue prints fine**: `printer.virtual_name` must equal the queue name you created with `lpadmin` (case-sensitive). `lpstat -v` lists the real names.
 - **The dialog appears in English although `prompt.language = "zh_CN"`**: an explicit `language` always wins, but `auto` follows your locale, and `LANG=en_US.UTF-8` alone selects English even when your other `LC_*` categories are Chinese. Set `language = "zh_CN"` explicitly, or export `LC_MESSAGES=zh_CN.UTF-8`.
-- **Job sits in the queue disabled after a failed duplex run**: CUPS disables a queue whose backend exited non-zero. Re-enable it with `cupsenable <queue>` and clear the stuck job with `cancel -a <queue>`.
+- **Only part of the document printed (e.g. pages 1-2 requested), but printing continued from page 3**: some print paths hand `page-ranges` straight to the backend without cropping the document. The backend now detects this and keeps only the selected pages; the log shows `Page range 1-2: keeping 2 of 7 pages`. If it still happens, make sure the newest binary is installed.
+- **Job sits in the queue disabled after a failed duplex run**: CUPS disables a queue whose backend exited non-zero. Re-enable it with `cupsenable <queue>` and clear the stuck job with `cancel -a <queue>`. CUPS keeps a cancelled job as pending: re-enabling the queue without cancelling reprints the whole job from the front side, which looks like it will never stop — always `cancel` first, then `cupsenable`.
 - Debug split results: set `print.keep_temp = true`; temporary PDFs are kept in `paths.spool_dir`.
 
 ## Removal

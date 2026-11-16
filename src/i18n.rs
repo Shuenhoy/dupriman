@@ -637,10 +637,24 @@ mod tests {
             .replace("{job_id}", "42")
             .replace("{title}", "doc")
             .replace("{total}", "10")
+            .replace("{copies}", "2")
             .replace("{evens}", "5");
         assert_eq!(
             s,
-            "Job #42 \"doc\" (10 pages): all fronts printed, 5 back pages pending."
+            "Job #42 \"doc\" (10 pages × 2 copies): all fronts printed, 5 back pages pending."
+        );
+
+        let s = t
+            .detail_with_blank
+            .replace("{job_id}", "42")
+            .replace("{title}", "doc")
+            .replace("{total}", "10")
+            .replace("{copies}", "3")
+            .replace("{evens}", "5")
+            .replace("{blanks}", "3");
+        assert_eq!(
+            s,
+            "Job #42 \"doc\" (10 pages × 3 copies): all fronts printed, 5 back pages and 3 blank sheets pending."
         );
     }
 }

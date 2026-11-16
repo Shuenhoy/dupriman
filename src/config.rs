@@ -228,10 +228,11 @@ impl PromptCfg {
         job_id: &str,
         title: &str,
         total: u32,
+        copies: u32,
         evens: usize,
-        has_blank: bool,
+        blanks: u32,
     ) -> String {
-        let template = if has_blank {
+        let template = if blanks > 0 {
             &self.texts().detail_with_blank
         } else {
             &self.texts().detail
@@ -240,7 +241,9 @@ impl PromptCfg {
             .replace("{job_id}", job_id)
             .replace("{title}", title)
             .replace("{total}", &total.to_string())
+            .replace("{copies}", &copies.to_string())
             .replace("{evens}", &evens.to_string())
+            .replace("{blanks}", &blanks.to_string())
     }
 
     /// 获取 CLI 提示文本（按语言，支持占位符替换）

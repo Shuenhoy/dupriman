@@ -170,6 +170,45 @@ ls "$WORK/spool/saved"/job-103--back--*.pdf >/dev/null 2>&1 && { echo "FAIL: 取
 echo "（预期失败，退出码 $rc）"
 grep 'ERROR' "$WORK/backend.log" | head -2
 
+echo "=== 场景 5：多份作业（CUPS 已把文档复制成 N 份）==="
+# CUPS 的 pdftopdf 会在后端运行前按 copies 复制页面。模拟这一行为：
+# 7 页 × 2 份 = 14 页的输入 + copies=2。后端不能再向 lp 传 -n，
+# 否则实际会印出 4 份（N²）。
+qpdf --empty --pages "$WORK/doc.pdf" "$WORK/doc.pdf" -- "$WORK/doc2.pdf"
+: > "$WORK/calls.log"
+confirm_requests
+WATCHER=$!
+"$BIN" --config "$WORK/config.toml" backend 104 "$TEST_USER" 多份 2 "Duplex=DuplexNoTumble" "$WORK/doc2.pdf" 2>"$WORK/backend.log"
+rc=$?
+kill $WATCHER 2>/dev/null; wait $WATCHER 2>/dev/null
+[ $rc -eq 0 ] || { echo "FAIL: 多份退出码非 0"; pass=0; }
+front_pdf=$(ls "$WORK/spool/saved"/job-104--front--*.pdf 2>/dev/null)
+back_pdf=$(ls "$WORK/spool/saved"/job-104--back--*.pdf 2>/dev/null)
+[ -n "$front_pdf" ] && [ -n "$back_pdf" ] || { echo "FAIL: 多份缺少正面/背面 PDF"; pass=0; }
+# 每份 4 张正面、4 张背面（3 张偶数页 + 1 张空白），共 2 份
+[ "$(pdfinfo "$front_pdf" 2>/dev/null | awk '/^Pages:/{print $2}')" = "8" ] || { echo "FAIL: 两份正面应为 8 页"; pass=0; }
+[ "$(pdfinfo "$back_pdf" 2>/dev/null | awk '/^Pages:/{print $2}')" = "8" ] || { echo "FAIL: 两份背面应为 8 页"; pass=0; }
+# 关键回归：不能再出现 -n（copies 已由 CUPS 应用）
+grep -q -- ' -n ' "$WORK/calls.log" && { echo "FAIL: 不应再向 lp 传 -n"; pass=0; }
+grep -q -- '-n 2' "$WORK/calls.log" && { echo "FAIL: 不应再向 lp 传 -n 2"; pass=0; }
+
+echo "=== 场景 6：页码范围（CUPS 未裁剪时由后端补上）==="
+# 7 页文档只印 1-2 页。有些打印路径下 CUPS 把 page-ranges 原样透传、
+# 文档却是完整的；后端必须自己抽出所选页，否则会从第 3 页继续打印。
+: > "$WORK/calls.log"
+confirm_requests
+WATCHER=$!
+"$BIN" --config "$WORK/config.toml" backend 105 "$TEST_USER" 范围 1 "Duplex=DuplexNoTumble page-ranges=1-2" "$WORK/doc.pdf" 2>"$WORK/backend.log"
+rc=$?
+kill $WATCHER 2>/dev/null; wait $WATCHER 2>/dev/null
+[ $rc -eq 0 ] || { echo "FAIL: 页码范围退出码非 0"; pass=0; }
+front_pdf=$(ls "$WORK/spool/saved"/job-105--front--*.pdf 2>/dev/null)
+back_pdf=$(ls "$WORK/spool/saved"/job-105--back--*.pdf 2>/dev/null)
+[ -n "$front_pdf" ] && [ -n "$back_pdf" ] || { echo "FAIL: 页码范围缺少正面/背面 PDF"; pass=0; }
+[ "$(pdfinfo "$front_pdf" 2>/dev/null | awk '/^Pages:/{print $2}')" = "1" ] || { echo "FAIL: 只选 1-2 页时正面应为 1 页"; pass=0; }
+[ "$(pdfinfo "$back_pdf" 2>/dev/null | awk '/^Pages:/{print $2}')" = "1" ] || { echo "FAIL: 只选 1-2 页时背面应为 1 页"; pass=0; }
+grep -q 'Page range 1-2' "$WORK/backend.log" || { echo "FAIL: 日志应说明补抽了页码范围"; pass=0; }
+
 if [ $pass -eq 1 ]; then
   echo; echo "E2E 全部通过 ✔"
 else

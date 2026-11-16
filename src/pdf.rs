@@ -1,7 +1,7 @@
 //! PDF 处理：页数统计、奇偶页拆分、旋转。调用系统工具 pdfinfo / qpdf。
 
 use anyhow::{Context, Result, bail};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::config::EvenOrder;
@@ -66,18 +66,23 @@ fn check_qpdf_status(out: &std::process::Output, what: &str) -> Result<()> {
     }
 }
 
-/// 用 qpdf 把 b 拼接到 a 之后（a 的页在前）
-pub fn merge(a: &Path, b: &Path, output: &Path) -> Result<()> {
-    let s = |p: &Path| -> Result<String> {
-        p.to_str()
-            .map(str::to_string)
-            .with_context(|| format!("路径含非 UTF-8 字符: {}", p.display()))
-    };
-    let out = Command::new("qpdf")
-        .args(["--empty", "--pages", &s(a)?, &s(b)?, "--", &s(output)?])
-        .output()
-        .context("无法执行 qpdf")?;
-    check_qpdf_status(&out, "合并 PDF")
+/// 把多个 PDF 依序拼接成一个（各文件全部页面）
+pub fn concat(parts: &[PathBuf], output: &Path) -> Result<()> {
+    let mut cmd = Command::new("qpdf");
+    cmd.arg("--empty").arg("--pages");
+    for part in parts {
+        cmd.arg(
+            part.to_str()
+                .with_context(|| format!("路径含非 UTF-8 字符: {}", part.display()))?,
+        );
+    }
+    cmd.arg("--").arg(
+        output
+            .to_str()
+            .with_context(|| format!("路径含非 UTF-8 字符: {}", output.display()))?,
+    );
+    let out = cmd.output().context("无法执行 qpdf")?;
+    check_qpdf_status(&out, "拼接 PDF")
 }
 
 /// 用 qpdf 将文档全部页面原地旋转指定角度（0/90/180/270）
@@ -140,6 +145,15 @@ pub fn even_pages(total: u32, order: EvenOrder) -> Vec<u32> {
         pages.reverse();
     }
     pages
+}
+
+/// 把一份文档的页码列表扩展到 CUPS 已经复制好的多份文档上。
+///
+/// 第 n 份的页码整体偏移 `n * per_copy`，返回顺序按份依次排列。
+pub fn repeat_for_copies(pages: &[u32], per_copy: u32, copies: u32) -> Vec<u32> {
+    (0..copies)
+        .flat_map(|copy| pages.iter().map(move |p| p + copy * per_copy))
+        .collect()
 }
 
 #[cfg(test)]
@@ -242,7 +256,7 @@ mod tests {
         blank_page(&blank).unwrap();
         assert_eq!(page_count(&blank).unwrap(), 1);
         let full = dir.join("back-full.pdf");
-        merge(&even, &blank, &full).unwrap();
+        concat(&[even.clone(), blank.clone()], &full).unwrap();
         assert_eq!(page_count(&full).unwrap(), 4);
 
         std::fs::remove_dir_all(&dir).ok();

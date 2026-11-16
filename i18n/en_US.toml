@@ -12,8 +12,8 @@ diagram_caption_2 = "In the tray: the printed side (A) faces down, head of the p
 
 # Backend detail message shown in the dialog. Placeholders:
 #   {job_id} {title} {total} {evens}
-detail = "Job #{job_id} \"{title}\" ({total} pages): all fronts printed, {evens} back pages pending."
-detail_with_blank = "Job #{job_id} \"{title}\" ({total} pages): all fronts printed, {evens} back pages + 1 blank page pending."
+detail = "Job #{job_id} \"{title}\" ({total} pages × {copies} copies): all fronts printed, {evens} back pages pending."
+detail_with_blank = "Job #{job_id} \"{title}\" ({total} pages × {copies} copies): all fronts printed, {evens} back pages and {blanks} blank sheets pending."
 
 # CLI messages
 cli_job_completed = "Job completed"

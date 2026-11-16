@@ -10,8 +10,8 @@ diagram_caption_1 = "圖中 A 代表文字方向，A 的頂端就是頁首"
 diagram_caption_2 = "放入紙匣：A 面（已列印面）朝下，頁首朝向印表機"
 
 # 彈窗中的任務詳情。佔位符：{job_id} {title} {total} {evens}
-detail = "工作 #{job_id}《{title}》共 {total} 頁：已列印全部正面，待列印背面 {evens} 頁。"
-detail_with_blank = "工作 #{job_id}《{title}》共 {total} 頁：已列印全部正面，待列印背面 {evens} 頁 + 1 空白頁。"
+detail = "工作 #{job_id}《{title}》共 {total} 頁 × {copies} 份：已列印全部正面，待列印背面 {evens} 頁。"
+detail_with_blank = "工作 #{job_id}《{title}》共 {total} 頁 × {copies} 份：已列印全部正面，待列印背面 {evens} 頁和 {blanks} 張空白頁。"
 
 # CLI 提示
 cli_job_completed = "工作完成"

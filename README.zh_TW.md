@@ -26,7 +26,7 @@ flowchart LR
 
 - **後端**（`dupriman backend`，由 cupsd 呼叫）：解析雙面選項，用 qpdf 拆分奇偶頁，提交到真實印表機佇列，並在繼續之前**等待實體列印完成**。
 - **彈窗守護行程**（`dupriman prompt`，執行於使用者圖形工作階段）：後端會在 `/run/dupriman` 下為提交使用者建立私有目錄。請求與回應均校驗檔案所有者和隨機 capability，本機其他使用者無法讀取工作中繼資料或偽造確認。取消或逾時會安全中止背面列印工作。
-- **多份拷貝**：PPD 宣告了 `cupsManualCopies`，因此份數會透傳到真實佇列——先列印全部正面（×N），彈窗一次，再列印全部背面（×N）。
+- **多份拷貝**：CUPS 2.x 會在後端執行前用 `pdftopdf` 過濾器把頁面按份數複製好（`cupsManualCopies` 已不再被遵守）。後端因此會辨識輸入裡已包含的份數，不再重複傳 `-n`（以前 5 份會印成 25 份）。先列印全部正面（×N），彈窗一次，再按份的倒序列印全部背面（×N）。
 
 ## 依賴
 
@@ -210,7 +210,8 @@ cancel_label = "停止"
 - **正面列印完後卡住，或報 "required account `lp` does not exist" / "prompt state ... is not provisioned"**：代表 bridge 目錄未供應，或後端執行在 DupriMan 未供應的帳戶下。用 `dupriman test` 檢查——它會顯示探測到的後端帳戶以及你帳戶所需的 `install -d` 指令。在 Arch/Fedora 上後端帳戶是 `cups`，不是 `lp`。
 - **`dupriman test` 報虛擬印表機缺失，但佇列可正常列印**：`printer.virtual_name` 必須與 `lpadmin` 建立的佇列名完全一致（區分大小寫）。`lpstat -v` 可列出真實佇列名。
 - **雖然設定了 `prompt.language = "zh_CN"`，對話框仍顯示英文**：明確的 `language` 總是優先，但 `auto` 跟隨 locale，且僅 `LANG=en_US.UTF-8` 就會選到英文，即使其他 `LC_*` 類別是中文。請明確設定 `language = "zh_CN"`，或匯出 `LC_MESSAGES=zh_CN.UTF-8`。
-- **雙面任務失敗後佇列變成 disabled**：後端非零結束會讓 CUPS 停用佇列。用 `cupsenable <佇列>` 重新啟用，用 `cancel -a <佇列>` 清掉卡住的作業。
+- **只列印了部分頁（例如填了 1-2），卻從第 3 頁繼續列印**：列印對話框的 `page-ranges` 有時會被 CUPS 原樣透傳給後端，文件卻沒有被裁切。後端現在會自行辨識並只保留所選頁，日誌裡會有一行 `Page range 1-2: keeping 2 of 7 pages`。若仍發生，請確認安裝的是最新二進位檔。
+- **雙面任務失敗後佇列變成 disabled**：後端非零結束會讓 CUPS 停用佇列。用 `cupsenable <佇列>` 重新啟用，用 `cancel -a <佇列>` 清掉卡住的作業。注意 CUPS 會把被取消的作業保留為 pending：只重新啟用佇列而不取消作業，整個作業（包括已經印過的正面）會從頭重印一遍，看起來就像「停不下來」——請先 `cancel`、再 `cupsenable`。
 - 偵錯拆分結果：設定 `print.keep_temp = true`；暫存 PDF 將保留在 `paths.spool_dir` 中。
 
 ## 移除
