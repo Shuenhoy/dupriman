@@ -215,7 +215,7 @@ cancel_label = "停止"
 - **`dupriman test` 报虚拟打印机缺失，但队列能正常打印**：`printer.virtual_name` 必须与 `lpadmin` 创建的队列名完全一致（区分大小写）。`lpstat -v` 可列出真实队列名。
 - **虽然设置了 `prompt.language = "zh_CN"`，弹窗仍显示英文**：显式 `language` 总是优先，但 `auto` 跟随 locale，且仅 `LANG=en_US.UTF-8` 就会选中英文，即使其他 `LC_*` 类别是中文。请显式设置 `language = "zh_CN"`，或导出 `LC_MESSAGES=zh_CN.UTF-8`。
 - **只打印了部分页（比如填了 1-2），结果从第 3 页继续打**：打印对话框的 `page-ranges` 有时会被 CUPS 原样透传给后端，文档却没被裁剪。后端现在会自己识别并只保留所选页，日志里会有一行 `Page range 1-2: keeping 2 of 7 pages`。若仍出现，请确认安装的是最新二进制。
-- **双面任务失败后队列变成 disabled**：backend 非零退出会让 CUPS 禁用队列。用 `cupsenable <队列>` 重新启用，用 `cancel -a <队列>` 清掉卡住的作业。注意 CUPS 会把被取消的作业保留为 pending：只重新启用队列而不取消作业，整个作业（包括已经印过的正面）会从头重印一遍，看起来就像"停不下来"——请先 `cancel`、再 `cupsenable`。
+- **取消后队列暂停，恢复时重印正面**：旧版会把取消当作打印失败，CUPS 可能暂停队列并保留原作业。先用 `lpstat -o <队列>` 查看待打印作业，用 `cancel <作业ID>` 取消不再需要的旧作业，再用 `cupsenable <队列>` 恢复。新版在翻纸弹窗中点击取消或等待超时时，只取消当前作业。
 - 调试拆分结果：设置 `print.keep_temp = true`；临时 PDF 将保留在 `paths.spool_dir` 中。
 
 ## 移除

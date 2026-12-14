@@ -9,7 +9,7 @@
 //!    -> wait for physical completion -> request user confirmation
 //!    -> print all backs
 //!
-//! Exit codes follow CUPS backend convention: 0 = success, non-zero = failure
+//! CUPS backend exit codes: 0 = success, 1 = failure, 5 = cancel current job
 //! (stderr goes to /var/log/cups/error_log).
 
 use anyhow::{Context, Result, bail};
@@ -58,11 +58,21 @@ fn log(msg: &str) {
     eprintln!("INFO: [dupriman] {msg}");
 }
 
+enum JobOutcome {
+    Completed,
+    Cancelled(String),
+}
+
 pub fn run(cfg: &Config, args: BackendArgs) -> i32 {
     match run_inner(cfg, &args) {
-        Ok(()) => {
+        Ok(JobOutcome::Completed) => {
             log(&cfg.prompt.cli("cli_job_completed"));
             0
+        }
+        Ok(JobOutcome::Cancelled(message)) => {
+            // A generic failure can stop the queue and replay the fronts on resume.
+            log(&message);
+            5 // CUPS_BACKEND_CANCEL
         }
         Err(e) => {
             eprintln!("ERROR: [dupriman] {e:#}");
@@ -71,7 +81,7 @@ pub fn run(cfg: &Config, args: BackendArgs) -> i32 {
     }
 }
 
-fn run_inner(cfg: &Config, args: &BackendArgs) -> Result<()> {
+fn run_inner(cfg: &Config, args: &BackendArgs) -> Result<JobOutcome> {
     log(&format!(
         "Job #{} user={} title={:?} copies={} options={:?}",
         args.job_id, args.user, args.title, args.copies, args.options
@@ -157,7 +167,10 @@ fn run_inner(cfg: &Config, args: &BackendArgs) -> Result<()> {
     forward.push(("sides".into(), "one-sided".into()));
 
     match opts.mode {
-        DuplexMode::Simplex => print_and_wait(cfg, args, &input, "", &forward, plan),
+        DuplexMode::Simplex => {
+            print_and_wait(cfg, args, &input, "", &forward, plan)?;
+            Ok(JobOutcome::Completed)
+        }
         mode => run_duplex(cfg, args, &input, plan, mode, &forward),
     }
 }
@@ -280,7 +293,7 @@ fn run_duplex(
     plan: CopyPlan,
     mode: DuplexMode,
     forward: &[(String, String)],
-) -> Result<()> {
+) -> Result<JobOutcome> {
     let per_copy = plan.per_copy;
     let copies_in_file = plan.blocks;
     let odds = pdf::odd_pages(per_copy);
@@ -290,7 +303,8 @@ fn run_duplex(
     // Single page has no back side, treat as simplex
     if evens.is_empty() {
         log(&cfg.prompt.cli("cli_single_page"));
-        return print_and_wait(cfg, args, input, "", forward, plan);
+        print_and_wait(cfg, args, input, "", forward, plan)?;
+        return Ok(JobOutcome::Completed);
     }
 
     let odd_pdf = cfg
@@ -333,7 +347,18 @@ fn run_duplex(
             back_pages,
             if has_blank { copies_in_file } else { 0 },
         );
-        confirm_or_abort(cfg, args, &detail)?;
+        match request_confirmation(cfg, args, &detail)? {
+            WaitOutcome::Confirmed => log(&cfg.prompt.cli("cli_user_confirmed")),
+            WaitOutcome::Declined(reason) => {
+                return Ok(JobOutcome::Cancelled(
+                    cfg.prompt
+                        .cli_fmt("backend_user_cancelled", &[("reason", &reason)]),
+                ));
+            }
+            WaitOutcome::Timeout => {
+                return Ok(JobOutcome::Cancelled(cfg.prompt.cli("backend_timeout")));
+            }
+        }
     } else {
         log(&cfg.prompt.cli("cli_prompt_disabled"));
     }
@@ -386,11 +411,11 @@ fn run_duplex(
             ("copies", &args.copies.to_string()),
         ],
     ));
-    print_and_wait(cfg, args, &back_pdf, " (back)", forward, plan)
+    print_and_wait(cfg, args, &back_pdf, " (back)", forward, plan)?;
+    Ok(JobOutcome::Completed)
 }
 
-/// Request user confirmation; abort job if cancelled or timed out
-fn confirm_or_abort(cfg: &Config, args: &BackendArgs, detail: &str) -> Result<()> {
+fn request_confirmation(cfg: &Config, args: &BackendArgs, detail: &str) -> Result<WaitOutcome> {
     if !cfg
         .prompt
         .allowed_users
@@ -418,29 +443,14 @@ fn confirm_or_abort(cfg: &Config, args: &BackendArgs, detail: &str) -> Result<()
         prompt_proto::send_request(&cfg.paths.state_dir, &req, &cfg.paths.backend_user)?;
     let timeout =
         (cfg.prompt.timeout_secs > 0).then(|| Duration::from_secs(cfg.prompt.timeout_secs));
-    let outcome = prompt_proto::wait_response(
+    prompt_proto::wait_response(
         &state,
         &id,
         &req.capability,
         identity,
         timeout,
         Duration::from_millis(500),
-    )?;
-    match outcome {
-        WaitOutcome::Confirmed => {
-            log(&cfg.prompt.cli("cli_user_confirmed"));
-            Ok(())
-        }
-        WaitOutcome::Declined(reason) => {
-            bail!(
-                cfg.prompt
-                    .cli_fmt("backend_user_cancelled", &[("reason", &reason)])
-            )
-        }
-        WaitOutcome::Timeout => {
-            bail!(cfg.prompt.cli("backend_timeout"))
-        }
-    }
+    )
 }
 
 /// 提交作业并等待真实打印完成。

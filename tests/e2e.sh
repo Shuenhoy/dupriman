@@ -71,13 +71,13 @@ allowed_users = ["$TEST_USER"]
 poll_interval_ms = 50
 EOF
 
-# ---- 模拟弹窗守护：看到请求立即"点击确定" ----
+# ---- 模拟弹窗守护：默认确认，也可传入 cancel ----
 confirm_requests() {
 (
   for _ in $(seq 1 100); do
     for f in "$WORK/state/$TEST_USER"/req-*.json; do
       [ -e "$f" ] || continue
-      python3 - "$f" <<'PY'
+      python3 - "$f" "${1:-confirm}" <<'PY'
 import json
 import os
 import pathlib
@@ -89,7 +89,7 @@ response = request.with_name(f"resp-{data['id']}.json")
 fd = os.open(response, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(fd, "w") as output:
     json.dump({"id": data["id"], "capability": data["capability"],
-               "confirmed": True, "reason": ""}, output)
+               "confirmed": sys.argv[2] == "confirm", "reason": sys.argv[2]}, output)
 request.unlink()
 PY
     done
@@ -145,7 +145,7 @@ kill $WATCHER 2>/dev/null; wait $WATCHER 2>/dev/null
 [ $rc -eq 0 ] || { echo "FAIL: 短边翻转退出码非 0"; pass=0; }
 ls "$WORK/spool/saved"/job-102--back--1.pdf >/dev/null 2>&1 || { echo "FAIL: 缺少短边背面 PDF"; pass=0; }
 
-echo "=== 场景 4：用户取消（无守护响应，缩短超时）==="
+echo "=== 场景 4：确认超时 ==="
 cat > "$WORK/config2.toml" <<EOF
 [printer]
 real = "save-pdf"
@@ -163,12 +163,21 @@ EOF
 : > "$WORK/backend.log"
 "$BIN" --config "$WORK/config2.toml" backend 103 "$TEST_USER" 取消测试 1 "Duplex=DuplexNoTumble" "$WORK/doc.pdf" 2>"$WORK/backend.log"
 rc=$?
-[ $rc -ne 0 ] || { echo "FAIL: 超时应非 0 退出"; pass=0; }
+[ $rc -eq 5 ] || { echo "FAIL: 超时应返回 CUPS_BACKEND_CANCEL，实际 $rc"; pass=0; }
 grep -qi 'timed out\|超时' "$WORK/backend.log" || { echo "FAIL: 应有超时提示"; pass=0; }
 # 取消后不应有背面 PDF
 ls "$WORK/spool/saved"/job-103--back--*.pdf >/dev/null 2>&1 && { echo "FAIL: 取消后不应打印背面"; pass=0; }
-echo "（预期失败，退出码 $rc）"
-grep 'ERROR' "$WORK/backend.log" | head -2
+
+echo "=== 场景 4b：正面打印后点击取消 ==="
+confirm_requests cancel
+WATCHER=$!
+"$BIN" --config "$WORK/config.toml" backend 106 "$TEST_USER" 取消测试 1 "Duplex=DuplexNoTumble" "$WORK/doc.pdf" 2>"$WORK/backend.log"
+rc=$?
+kill $WATCHER 2>/dev/null; wait $WATCHER 2>/dev/null
+[ $rc -eq 5 ] || { echo "FAIL: 取消应返回 CUPS_BACKEND_CANCEL，实际 $rc"; pass=0; }
+grep -q '用户取消' "$WORK/backend.log" || { echo "FAIL: 未收到取消响应"; pass=0; }
+[ -f "$WORK/spool/saved/job-106--front--1.pdf" ] || { echo "FAIL: 缺少取消前的正面"; pass=0; }
+[ ! -e "$WORK/spool/saved/job-106--back--1.pdf" ] || { echo "FAIL: 取消后不应打印背面"; pass=0; }
 
 echo "=== 场景 5：多份作业（CUPS 已把文档复制成 N 份）==="
 # CUPS 的 pdftopdf 会在后端运行前按 copies 复制页面。模拟这一行为：

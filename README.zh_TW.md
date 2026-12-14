@@ -211,7 +211,7 @@ cancel_label = "停止"
 - **`dupriman test` 報虛擬印表機缺失，但佇列可正常列印**：`printer.virtual_name` 必須與 `lpadmin` 建立的佇列名完全一致（區分大小寫）。`lpstat -v` 可列出真實佇列名。
 - **雖然設定了 `prompt.language = "zh_CN"`，對話框仍顯示英文**：明確的 `language` 總是優先，但 `auto` 跟隨 locale，且僅 `LANG=en_US.UTF-8` 就會選到英文，即使其他 `LC_*` 類別是中文。請明確設定 `language = "zh_CN"`，或匯出 `LC_MESSAGES=zh_CN.UTF-8`。
 - **只列印了部分頁（例如填了 1-2），卻從第 3 頁繼續列印**：列印對話框的 `page-ranges` 有時會被 CUPS 原樣透傳給後端，文件卻沒有被裁切。後端現在會自行辨識並只保留所選頁，日誌裡會有一行 `Page range 1-2: keeping 2 of 7 pages`。若仍發生，請確認安裝的是最新二進位檔。
-- **雙面任務失敗後佇列變成 disabled**：後端非零結束會讓 CUPS 停用佇列。用 `cupsenable <佇列>` 重新啟用，用 `cancel -a <佇列>` 清掉卡住的作業。注意 CUPS 會把被取消的作業保留為 pending：只重新啟用佇列而不取消作業，整個作業（包括已經印過的正面）會從頭重印一遍，看起來就像「停不下來」——請先 `cancel`、再 `cupsenable`。
+- **取消後佇列暫停，恢復時重印正面**：舊版會把取消當作列印失敗，CUPS 可能暫停佇列並保留原作業。先用 `lpstat -o <佇列>` 查看待印作業，用 `cancel <作業ID>` 取消不再需要的舊作業，再用 `cupsenable <佇列>` 恢復。在新版的翻紙視窗中按下取消或等待逾時時，只會取消目前的作業。
 - 偵錯拆分結果：設定 `print.keep_temp = true`；暫存 PDF 將保留在 `paths.spool_dir` 中。
 
 ## 移除
